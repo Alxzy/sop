@@ -1,0 +1,67 @@
+# 新项目：放到 .github/workflows/ci.yml。
+# make 目标是占位，开项目时按技术栈换成真命令（或在 Makefile 里实现）。
+# 默认双主线（main + develop）。主干开发时，把 develop 删掉。
+
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+jobs:
+  # 1. 规则文件一致
+  rules-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: git diff --no-index --quiet AGENTS.md CLAUDE.md
+      - run: |
+          if [ -d .agents/skills ] || [ -d .claude/skills ]; then
+            git diff --no-index --quiet .agents/skills .claude/skills
+          fi
+
+  # 2-5. lint、类型、测试、构建
+  check:
+    needs: rules-sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # - uses: actions/setup-python@v5 / actions/setup-node@v4 ……按技术栈加
+      - run: make lint
+      - run: make typecheck
+      - run: make test-cov      # 生成覆盖率报告，如 coverage.xml
+      - run: make build
+      # 6. 新代码覆盖率不低于开发分支
+      #    做法之一：diff-cover coverage.xml --compare-branch=origin/develop --fail-under=<开发分支当前覆盖率>
+      - run: make coverage-check
+        if: github.event_name == 'pull_request'
+
+  # 7. 迁移检查（有数据库才留）
+  migrate-check:
+    needs: rules-sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make migrate-check   # 只有一个 head；在空库上 升 → 降 → 升
+
+  # 8. 密钥、依赖漏洞
+  security:
+    needs: rules-sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source /repo
+      - run: make audit           # 如 pip-audit、npm audit --audit-level=high
+
+  # 9. 端到端测试（开项目时问，要就留）
+  # e2e:
+  #   needs: check
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - run: make e2e

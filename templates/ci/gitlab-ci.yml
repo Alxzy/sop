@@ -1,0 +1,91 @@
+# 新项目：放到 .gitlab-ci.yml。
+# make 目标是占位，开项目时按技术栈换成真命令（或在 Makefile 里实现）。
+# 默认双主线（main + develop）。主干开发时，deploy-test 改成在 main 上跑。
+
+stages: [.pre, check, security, deploy]
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+
+# 1. 规则文件一致
+rules-sync:
+  stage: .pre
+  script:
+    - git diff --no-index --quiet AGENTS.md CLAUDE.md
+    - |
+      if [ -d .agents/skills ] || [ -d .claude/skills ]; then
+        git diff --no-index --quiet .agents/skills .claude/skills
+      fi
+
+# 2-5. lint、类型、测试、构建
+check:
+  stage: check
+  # image: 按技术栈填
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - make lint
+    - make typecheck
+    - make test-cov      # 生成覆盖率报告，如 coverage.xml
+    - make build
+
+# 6. 新代码覆盖率不低于开发分支
+#    做法之一：diff-cover coverage.xml --compare-branch=origin/develop --fail-under=<开发分支当前覆盖率>
+coverage-check:
+  stage: check
+  needs: [check]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - make coverage-check
+
+# 7. 迁移检查（有数据库才留）
+migrate-check:
+  stage: check
+  script:
+    - make migrate-check   # 只有一个 head；在空库上 升 → 降 → 升
+
+# 8. 密钥、依赖漏洞
+secret-scan:
+  stage: security
+  image:
+    name: zricethezav/gitleaks:latest
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - gitleaks detect --source .
+
+dependency-audit:
+  stage: security
+  script:
+    - make audit           # 如 pip-audit、npm audit --audit-level=high
+
+# 9. 端到端测试（开项目时问，要就留）
+# e2e:
+#   stage: check
+#   needs: [check]
+#   script:
+#     - make e2e
+
+deploy-test:
+  stage: deploy
+  environment: test
+  rules:
+    - if: $CI_COMMIT_BRANCH == "develop"
+  script:
+    - make deploy-test
+
+# 生产部署要人手动点
+deploy-prod:
+  stage: deploy
+  environment: production
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+      when: manual
+  allow_failure: false
+  script:
+    - make deploy-prod

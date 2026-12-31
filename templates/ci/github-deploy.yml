@@ -1,0 +1,27 @@
+# 新项目：放到 .github/workflows/deploy.yml。
+# 生产部署要人手动点：在仓库 Settings → Environments → production 里加上 Required reviewers。
+# 主干开发时，测试环境改成 push 到 main 时部署。
+
+name: deploy
+
+on:
+  push:
+    branches: [develop]
+    tags: ['v*.*.*']
+
+jobs:
+  deploy-test:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    environment: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: make deploy-test
+
+  deploy-prod:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: production     # 要人批准才会跑
+    steps:
+      - uses: actions/checkout@v4
+      - run: make deploy-prod
