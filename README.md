@@ -1,5 +1,7 @@
 # 开发工作流说明书
 
+![AI Coding 日常工作流](images/ai-coding-workflow.png)
+
 这是一套写给 AI agent 执行、由你把关的开发流程。换项目、换 agent 工具都能用。
 
 它分两块：
